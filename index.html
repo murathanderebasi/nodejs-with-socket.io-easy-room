@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="tr">
+
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Vue 3 & Socket.IO Oda Sistemi (Options API)</title>
+	<!-- Tailwind CSS -->
+	<script src="https://cdn.tailwindcss.com"></script>
+	<!-- Vue 3 -->
+	<script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+	<!-- Socket.IO Client -->
+	<script src="https://cdn.socket.io/4.8.1/socket.io.min.js"></script>
+</head>
+
+<body class="bg-gray-100">
+	<div id="app" class="min-h-screen flex flex-col">
+		<!-- Header -->
+		<header class="bg-gradient-to-r from-indigo-600 to-purple-600 text-white p-4 shadow-lg flex justify-between items-center">
+			<div>
+				<h1 class="text-2xl font-bold">Sohbet Odası (Options API)</h1>
+			</div>
+			<div>
+				<span class="font-bold">Socket Session ID: {{mySocketId}}</span>
+			</div>
+		</header>
+
+		<div class="flex flex-1 p-4">
+			<!-- Sol Panel: Odalar ve Bilgiler -->
+			<div class="w-64 bg-white p-4 rounded-lg shadow-md mr-4 flex flex-col">
+				<h2 class="text-lg font-semibold mb-3 text-gray-700">Mevcut Odalar</h2>
+				<ul class="flex-1 overflow-y-auto max-h-[300px]">
+					<li v-for="room in avaiableRooms" :key="room" @click="switchToRoom(room)"
+						class="p-2 mb-1 rounded cursor-pointer hover:bg-indigo-100 hover:text-indigo-700 transition"
+						:class="{ 'bg-indigo-100 text-indigo-700': room.id === currentRoom.id }">
+						🏠 {{ room.name }}
+					</li>
+					<li v-if="avaiableRooms.length === 0" class="text-gray-500 text-sm">Henüz oda yok</li>
+				</ul>
+
+			</div>
+
+			<!-- Ana Panel: Sohbet -->
+			<div class="flex-1 flex flex-col">
+				<!-- Oda Seçimi -->
+				<div v-if="!currentRoom.id" class="w-full max-w-2xl bg-white p-6 rounded-lg shadow-md mx-auto">
+					<h2 class="text-xl font-semibold mb-4">Odaya Katıl</h2>
+					<div class="mb-4 text-sm text-gray-600">
+						Socket Session ID: <span class="font-mono text-xs">{{ mySocketId }}</span>
+					</div>
+					<div class="flex mb-4">
+						<input ref="joingingOrCreatingRoomInput" type="text" placeholder="Yeni bir oda adı veya mevcut bir oda adı"
+							class="flex-1 px-4 py-2 border border-gray-300 rounded-l-lg focus:outline-none focus:ring-2 focus:ring-indigo-500">
+						<button @click="joinOrCreateRoom($refs.joingingOrCreatingRoomInput.value)"
+							class="bg-indigo-600 text-white px-4 py-2 rounded-r-lg hover:bg-indigo-700 transition">
+							Katıl / Oluştur
+						</button>
+					</div>
+				</div>
+
+				<!-- Sohbet Ekranı -->
+				<div v-else
+					class="w-full max-w-2xl flex flex-col h-[70vh] bg-white rounded-lg shadow-md overflow-hidden mx-auto">
+					<div
+						class="bg-gradient-to-r from-indigo-500 to-purple-500 text-white p-4 flex justify-between items-center">
+						<h2 class="text-xl font-semibold">Oda: {{ currentRoom.name }}</h2>
+						<button @click="leaveRoom"
+							class="bg-red-500 text-white px-3 py-1 rounded text-sm hover:bg-red-600 transition">
+							Ayrıl
+						</button>
+					</div>
+
+					<!-- Mesaj Geçmişi -->
+					<div ref="messagesContainer" class="flex-1 overflow-y-auto p-4 bg-gray-50">
+						<div v-for="(msg, index) in currentRoom.messages" :key="index" class="mb-3 p-2 rounded-lg max-w-[80%]"
+							:class="msg.senderId === mySocketId ? 'ml-auto bg-indigo-100' : 'bg-white border border-gray-200'">
+							<div class="font-bold text-sm"
+								:class="msg.senderId === mySocketId ? 'text-indigo-600' : 'text-gray-700'">
+								{{ msg.senderId === mySocketId ? 'Sen' : 'Kullanıcı (' + msg.senderId.substring(0,5) + '...)' }}:
+							</div>
+							<div>{{ msg.message }}</div>
+						</div>
+					</div>
+
+					<!-- Mesaj Gönderme -->
+					<div class="p-4 border-t border-gray-200 flex">
+						<input v-model="currentRoom.newMessage" @keyup.enter="sendMessage" type="text"
+							placeholder="Bir mesaj yaz..."
+							class="flex-1 px-4 py-2 border border-gray-300 rounded-l-lg focus:outline-none focus:ring-2 focus:ring-indigo-500">
+						<button @click="sendMessage"
+							class="bg-indigo-600 text-white px-6 py-2 rounded-r-lg hover:bg-indigo-700 transition">
+							Gönder
+						</button>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<!-- Footer -->
+		<footer class="py-3 text-center text-gray-600 text-sm bg-white shadow-t">
+			Vue 3 & Socket.IO ile yapılmış sohbet uygulaması (Options API)
+		</footer>
+	</div>
+
+	<script>
+		const {
+			createApp
+		} = Vue;
+
+		createApp({
+			data() {
+				return {
+					currentRoom: {
+						id: null,
+						name: '',
+						messages: [],
+						newMessage: ''
+					},
+					avaiableRooms: [],
+					mySocketId: '',
+					socket: null
+				};
+			},
+			mounted() {
+				this.socket = io("http://localhost:3005");
+
+				this.socket.on('connected', ({socketId, currentRooms}) => {
+					this.mySocketId = socketId;
+					this.avaiableRooms = currentRooms;
+				});
+
+				this.socket.on('message', (data) => {
+					this.currentRoom.messages.push({
+						message: data.message,
+						senderId: data.senderId
+					});
+					this.scrollToBottom();
+				});
+
+				this.socket.on('user-joined', ({joinedUserId, joinedRoom}) => {
+					if(joinedUserId === this.mySocketId){
+						this.currentRoom.id = joinedRoom.id;
+						this.currentRoom.name = joinedRoom.name;
+						this.currentRoom.messages = [];
+						return;
+					}
+
+					this.currentRoom.messages.push({
+						message: `Kullanıcı (${joinedUserId.substring(0,5)}...) katıldı.`,
+						senderId: 'system'
+					});
+					this.scrollToBottom();
+				});
+
+				this.socket.on('user-left', ({leftRoom, leftUserId}) => {
+					this.currentRoom.messages.push({
+						message: `Kullanıcı (${leftUserId.substring(0,5)}...) ayrıldı.`,
+						senderId: 'system'
+					});
+					this.scrollToBottom();
+				});
+
+				// Sunucudan odaları al
+				this.socket.on('rooms-updated', (rooms) => {
+					console.log("Güncellenen odalar:", rooms);
+					this.avaiableRooms = rooms;
+				});
+
+			},
+			methods: {
+				joinOrCreateRoom(joingingOrCreatingRoomName) {
+					if (joingingOrCreatingRoomName.trim()) {
+						this.socket.emit('join-room', joingingOrCreatingRoomName);
+					}else{
+						alert("Lütfen geçerli bir oda adı girin.");
+					}
+				},
+				switchToRoom(room) {
+					this.socket.emit('join-room', room.name); // Aynı odaya tekrar girerek mesajları takip et
+				},
+				leaveRoom() {
+					this.socket.emit('leave-room', this.currentRoom);
+
+					this.currentRoom = {
+						id: null,
+						name: '',
+						messages: [],
+						newMessage: ''
+					};
+				},
+				sendMessage() {
+					if (this.currentRoom.newMessage.trim() && this.currentRoom.id) {
+						this.socket.emit('message', {
+							roomId: this.currentRoom.id,
+							message: this.currentRoom.newMessage.trim(),
+							senderId: this.mySocketId
+						});
+						this.currentRoom.newMessage = '';
+					}
+				},
+				scrollToBottom() {
+					this.$nextTick(() => {
+						const container = this.$refs.messagesContainer;
+						if (container) {
+							container.scrollTop = container.scrollHeight;
+						}
+					});
+				}
+			}
+		}).mount('#app');
+	</script>
+</body>
+
+</html>
